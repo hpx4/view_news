@@ -133,7 +133,13 @@ with col_login:
     
     search_query = st.text_input("🔍 AI 智能搜索", placeholder="搜索你想看的新闻...")
     
-    if admin_password == "view2026":
+   # 从保险柜读取管理员密码，如果读不到，就用本地的 view2026 兜底
+try:
+    real_admin_pwd = st.secrets["ADMIN_PASSWORD"]
+except KeyError:
+    real_admin_pwd = "view2026"
+
+if admin_password == real_admin_pwd:
         st.success("✅ 管理员模式")
         if st.button("🔄 抓取更新", use_container_width=True, type="primary"):
             with st.spinner("正在抓取并让 AI 总结..."):
