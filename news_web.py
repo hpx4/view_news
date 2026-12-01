@@ -6,8 +6,17 @@ import time
 import socket
 
 # ================= 1. 初始化配置 =================
-# 安全读取密钥（不再硬编码在代码里）
-api_key = st.secrets["DEEPSEEK_API_KEY"]
+# 安全读取密钥与密码（优先从 Secrets 读取，读不到则用本地默认值）
+try:
+    api_key = st.secrets["DEEPSEEK_API_KEY"]
+except KeyError:
+    api_key = "sk-本地测试占位符"  # 本地测试用，云端不会执行到这里
+
+try:
+    real_admin_pwd = st.secrets["ADMIN_PASSWORD"]
+except KeyError:
+    real_admin_pwd = "view2026"
+
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
 # 初始化数据库
@@ -18,11 +27,11 @@ c = conn.cursor()
 c.execute('''CREATE TABLE IF NOT EXISTS news_v3 
              (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, title TEXT, summary TEXT, link TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
 
-# 源表（动态添加源）
+# 源表
 c.execute('''CREATE TABLE IF NOT EXISTS sources 
              (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT UNIQUE)''')
 
-# 如果源表是空的，塞入默认源
+# 塞入默认源
 c.execute("SELECT COUNT(*) FROM sources")
 if c.fetchone()[0] == 0:
     default_sources = [
@@ -36,15 +45,14 @@ conn.commit()
 
 # ================= 2. 核心逻辑 =================
 def fetch_and_summarize():
-    socket.setdefaulttimeout(5)  # 网络请求最多 5 秒
+    socket.setdefaulttimeout(5)
     total_new = 0
-    max_fetch = 5  # ⚠️ 熔断机制：每次点击最多只抓 5 条，防止卡太久
+    max_fetch = 5  # 每次最多抓 5 条，防卡死
     
     c.execute("SELECT name, url FROM sources")
     all_sources = c.fetchall()
     
     for source_name, feed_url in all_sources:
-        # 如果已经抓够了 5 条，立刻停止遍历后面的源
         if total_new >= max_fetch:
             break
             
@@ -53,7 +61,7 @@ def fetch_and_summarize():
             entries = feed.entries[:2] 
             
             for entry in entries:
-                if total_new >= max_fetch: # 再次检查是否达到上限
+                if total_new >= max_fetch:
                     break
                     
                 title = entry.title
@@ -64,13 +72,12 @@ def fetch_and_summarize():
                 if c.fetchone():
                     continue 
                 
-                # AI 总结
                 prompt = f"你是一个资深编辑。请根据下面的新闻标题，用中文写一段60字左右的极简快讯。如果是外文，请先翻译再总结；如果是中文，直接总结。要通俗易懂，抓人眼球，不要废话。\n新闻标题：{title}"
                 try:
                     ai_response = client.chat.completions.create(
                         model="deepseek-flash",
                         messages=[{"role": "user", "content": prompt}],
-                        timeout=15 # AI 思考最多 15 秒
+                        timeout=15
                     )
                     summary = ai_response.choices[0].message.content
                 except Exception as e:
@@ -130,15 +137,8 @@ with col_login:
     st.write("") 
     st.write("")
     admin_password = st.text_input("🔒 管理员登录", type="password", label_visibility="collapsed", placeholder="管理员密码")
-    
     search_query = st.text_input("🔍 AI 智能搜索", placeholder="搜索你想看的新闻...")
     
-   # 从保险柜读取管理员密码，如果读不到，就用本地的 view2026 兜底
-try:
-    real_admin_pwd = st.secrets["ADMIN_PASSWORD"]
-except KeyError:
-    real_admin_pwd = "view2026"
-
     if admin_password == real_admin_pwd:
         st.success("✅ 管理员模式")
         if st.button("🔄 抓取更新", use_container_width=True, type="primary"):
@@ -167,12 +167,7 @@ except KeyError:
         if admin_password != "":
             st.error("❌ 密码错误")
             
-        if st.button("🔄 抓取更新", use_container_width=True):
-            with st.spinner("正在为您抓取最新资讯..."):
-                new_count = fetch_and_summarize()
-                st.session_state['fetch_msg'] = f"🎉 成功抓取 {new_count} 条新内容！" if new_count > 0 else "🕊️ 暂无新内容。"
-                st.rerun()
-            
+        # 普通用户的抓取按钮
         if st.button("🔄 抓取更新", use_container_width=True):
             with st.spinner("正在为您抓取最新资讯..."):
                 new_count = fetch_and_summarize()
@@ -181,6 +176,7 @@ except KeyError:
 
 st.divider()
 
+# 反馈信息展示区
 if 'fetch_msg' in st.session_state:
     st.info(st.session_state['fetch_msg'])
 
