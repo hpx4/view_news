@@ -139,7 +139,7 @@ try:
 except KeyError:
     real_admin_pwd = "view2026"
 
-if admin_password == real_admin_pwd:
+    if admin_password == real_admin_pwd:
         st.success("✅ 管理员模式")
         if st.button("🔄 抓取更新", use_container_width=True, type="primary"):
             with st.spinner("正在抓取并让 AI 总结..."):
@@ -166,6 +166,12 @@ if admin_password == real_admin_pwd:
     else:
         if admin_password != "":
             st.error("❌ 密码错误")
+            
+        if st.button("🔄 抓取更新", use_container_width=True):
+            with st.spinner("正在为您抓取最新资讯..."):
+                new_count = fetch_and_summarize()
+                st.session_state['fetch_msg'] = f"🎉 成功抓取 {new_count} 条新内容！" if new_count > 0 else "🕊️ 暂无新内容。"
+                st.rerun()
             
         if st.button("🔄 抓取更新", use_container_width=True):
             with st.spinner("正在为您抓取最新资讯..."):
